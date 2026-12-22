@@ -41,7 +41,7 @@ def create_handler(api_key: str = "") -> type[BaseHTTPRequestHandler]:
                 return
             route = urlsplit(self.path).path
             if route == "/health":
-                self._send_json(200, {"status": "ok", "version": "2.0.1"})
+                self._send_json(200, {"status": "ok", "version": "2.0.2"})
             elif route == "/themes":
                 self._send_json(200, {"themes": list_themes()})
             elif route == "/schema":
@@ -115,7 +115,7 @@ def main(argv: list[str] | None = None) -> int:
     ns = parser.parse_args(argv)
 
     server = HTTPServer((ns.host, ns.port), create_handler(ns.api_key))
-    print(f"ai-chart-api v2.0.1 listening on http://{ns.host}:{ns.port}")
+    print(f"ai-chart-api v2.0.2 listening on http://{ns.host}:{ns.port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

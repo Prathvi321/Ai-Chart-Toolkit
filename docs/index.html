@@ -1,0 +1,1358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ai-chart-toolkit v2.0.1 — Universal Diagram &amp; Chart Engine</title>
+  <link rel="icon" type="image/svg+xml" href="samples/ai-chart-toolkit-logo-and-favicon.svg" />
+  <meta name="description" content="Zero-bloat diagram, architecture, and data chart generator for Python developers, CLI users, and AI agents (MCP &amp; REST)." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    :root {
+      --bg: #fafafa;
+      --surface: #ffffff;
+      --surface-muted: #f3f4f6;
+      --border: #e5e7eb;
+      --border-strong: #d1d5db;
+      --ink: #0f172a;
+      --ink-secondary: #475569;
+      --ink-muted: #64748b;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+      --accent-border: #bfdbfe;
+      --success: #059669;
+      --success-soft: #ecfdf5;
+      --radius: 12px;
+      --radius-sm: 8px;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+      --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-sm: 0 4px 12px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 12px 28px rgba(15, 23, 42, 0.08);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    button { font-family: inherit; cursor: pointer; }
+
+    /* Subtle dot grid backdrop */
+    .bg-grid {
+      background-image: radial-gradient(#cbd5e1 0.8px, transparent 0.8px);
+      background-size: 24px 24px;
+    }
+
+    /* Sticky Navbar */
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(250, 250, 250, 0.86);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1rem;
+      letter-spacing: -0.02em;
+    }
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+    .brand-mark img {
+      width: 26px;
+      height: 26px;
+      display: block;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+    .brand-mark img.ready { opacity: 1; }
+    .brand:hover .brand-mark { transform: rotate(-4deg) scale(1.04); border-color: var(--border-strong); }
+
+    /* Page Loader & Merge Transition */
+    #page-loader {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(250, 250, 250, 0.98);
+      backdrop-filter: blur(8px);
+      display: grid;
+      place-items: center;
+      transition: background 0.55s ease, backdrop-filter 0.55s ease;
+    }
+    #page-loader.merging {
+      background: rgba(250, 250, 250, 0);
+      backdrop-filter: blur(0px);
+      pointer-events: none;
+    }
+    #loader-logo {
+      width: 128px;
+      height: 128px;
+      transform-origin: center center;
+      will-change: transform, opacity;
+      transition: transform 0.62s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+    }
+    .loader-s { stroke-dasharray: 100 200; stroke-dashoffset: 0; }
+    .loader-k { animation: loaderDraw .75s ease-in-out both; }
+    .loader-l { animation: loaderDraw .75s ease-in-out .65s both; }
+    .loader-d { transform-origin: 81px 50px; animation: loaderPop .38s ease-out 1.35s both; }
+    @keyframes loaderDraw {
+      0% { stroke-dashoffset: 100; opacity: 0; }
+      1% { opacity: 1; }
+      100% { stroke-dashoffset: 0; opacity: 1; }
+    }
+    @keyframes loaderPop {
+      0% { transform: scale(0); }
+      70% { transform: scale(1.35); }
+      100% { transform: scale(1); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .loader-k, .loader-l, .loader-d { animation: none; }
+    }
+    .version-pill {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid var(--accent-border);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 0.9rem;
+      font-weight: 500;
+      color: var(--ink-secondary);
+    }
+    .nav-links a {
+      transition: color 0.15s ease;
+      position: relative;
+    }
+    .nav-links a:hover { color: var(--ink); }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 0.86rem;
+      font-weight: 500;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: var(--shadow-xs);
+      transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+    }
+    .btn:hover {
+      transform: translateY(-1px);
+      border-color: var(--border-strong);
+      box-shadow: var(--shadow-sm);
+    }
+    .btn:active { transform: translateY(0); }
+    .btn-primary {
+      background: var(--ink);
+      color: #fff;
+      border-color: var(--ink);
+    }
+    .btn-primary:hover {
+      background: #1e293b;
+      border-color: #1e293b;
+    }
+
+    /* Layout containers */
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+    section { padding: 72px 0; }
+
+    /* Hero */
+    .hero {
+      padding: 72px 0 64px;
+      border-bottom: 1px solid var(--border);
+    }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      gap: 44px;
+      align-items: center;
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 0.8rem;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      margin-bottom: 20px;
+      box-shadow: var(--shadow-xs);
+    }
+    .eyebrow-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--success);
+      box-shadow: 0 0 0 3px var(--success-soft);
+    }
+    h1 {
+      margin: 0 0 18px;
+      font-size: clamp(2.1rem, 4vw, 3.1rem);
+      line-height: 1.12;
+      letter-spacing: -0.035em;
+      font-weight: 700;
+    }
+    .hero-sub {
+      margin: 0 0 28px;
+      font-size: 1.06rem;
+      color: var(--ink-secondary);
+      max-width: 540px;
+    }
+
+    /* Install command bar */
+    .install-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 12px 10px 16px;
+      box-shadow: var(--shadow-xs);
+      margin-bottom: 22px;
+      max-width: 100%;
+      transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+    .install-bar:hover {
+      border-color: var(--border-strong);
+      box-shadow: var(--shadow-sm);
+    }
+    .install-bar code {
+      font-family: var(--font-mono);
+      font-size: 0.9rem;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .copy-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 11px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface-muted);
+      color: var(--ink);
+      font-size: 0.78rem;
+      font-weight: 600;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .copy-pill:hover { background: #e5e7eb; }
+    .copy-pill.copied {
+      background: var(--success-soft);
+      color: var(--success);
+      border-color: #a7f3d0;
+    }
+
+    .hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      font-size: 0.84rem;
+      color: var(--ink-muted);
+    }
+    .hero-meta span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Interactive Hero Diagram Card */
+    .preview-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: var(--shadow-md);
+      overflow: hidden;
+      transition: transform 0.25s ease, box-shadow 0.25s ease;
+    }
+    .preview-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 18px 36px rgba(15, 23, 42, 0.09);
+    }
+    .preview-head {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: #fcfcfd;
+    }
+    .preview-title {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--ink-secondary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .segmented {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 8px;
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+      gap: 2px;
+    }
+    .segmented button {
+      border: none;
+      background: transparent;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .segmented button.active {
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: var(--shadow-xs);
+    }
+    .preview-svg-wrap {
+      padding: 20px;
+      background: #ffffff;
+    }
+    .preview-svg-wrap svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    .svg-edge {
+      transition: d 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+    }
+    .preview-foot {
+      padding: 10px 16px;
+      border-top: 1px solid var(--border);
+      background: #fcfcfd;
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--ink-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* Section Headers */
+    .sec-head {
+      margin-bottom: 36px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .sec-label {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--accent);
+      margin-bottom: 6px;
+      display: block;
+    }
+    h2 {
+      margin: 0;
+      font-size: clamp(1.5rem, 2.6vw, 2rem);
+      letter-spacing: -0.025em;
+      font-weight: 700;
+    }
+    .sec-desc {
+      margin: 6px 0 0;
+      color: var(--ink-secondary);
+      max-width: 560px;
+      font-size: 0.96rem;
+    }
+
+    /* Feature Grid */
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      box-shadow: var(--shadow-xs);
+      transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    }
+    .card:hover {
+      transform: translateY(-3px);
+      border-color: var(--border-strong);
+      box-shadow: var(--shadow-sm);
+    }
+    .icon-box {
+      width: 38px;
+      height: 38px;
+      border-radius: 9px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid var(--accent-border);
+      display: grid;
+      place-items: center;
+      margin-bottom: 14px;
+    }
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .card p {
+      margin: 0;
+      font-size: 0.89rem;
+      color: var(--ink-secondary);
+    }
+
+    /* Docs Tabs */
+    .docs-shell {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
+    }
+    .tab-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background: #fcfcfd;
+    }
+    .tab-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      background: transparent;
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .tab-btn:hover {
+      color: var(--ink);
+      background: var(--surface-muted);
+    }
+    .tab-btn.active {
+      background: var(--surface);
+      color: var(--ink);
+      border-color: var(--border);
+      box-shadow: var(--shadow-xs);
+    }
+    .tab-panel {
+      display: none;
+      padding: 26px;
+      animation: fadeSlide 0.22s ease;
+    }
+    .tab-panel.active { display: block; }
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .doc-split {
+      display: grid;
+      grid-template-columns: 0.95fr 1.05fr;
+      gap: 26px;
+      align-items: start;
+    }
+    .doc-info h3 {
+      margin: 0 0 10px;
+      font-size: 1.15rem;
+    }
+    .doc-info p {
+      margin: 0 0 14px;
+      color: var(--ink-secondary);
+      font-size: 0.92rem;
+    }
+    .doc-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: grid;
+      gap: 10px;
+    }
+    .doc-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      font-size: 0.88rem;
+      color: var(--ink-secondary);
+    }
+    .doc-list i { color: var(--accent); flex-shrink: 0; margin-top: 2px; }
+
+    /* Code Blocks */
+    .code-box {
+      background: #0f172a;
+      color: #e2e8f0;
+      border-radius: var(--radius);
+      overflow: hidden;
+      border: 1px solid #1e293b;
+    }
+    .code-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 14px;
+      background: #1e293b;
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      color: #94a3b8;
+    }
+    .code-head button {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #f8fafc;
+      border-radius: 6px;
+      padding: 3px 9px;
+      font-size: 0.72rem;
+      font-family: var(--font-sans);
+      font-weight: 500;
+      transition: background 0.15s ease;
+    }
+    .code-head button:hover { background: rgba(255, 255, 255, 0.16); }
+    pre {
+      margin: 0;
+      padding: 16px;
+      overflow-x: auto;
+      font-family: var(--font-mono);
+      font-size: 0.81rem;
+      line-height: 1.55;
+    }
+
+    /* Sample Gallery */
+    .filter-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .filter-pill {
+      padding: 6px 13px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 0.82rem;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      transition: all 0.15s ease;
+    }
+    .filter-pill:hover { border-color: var(--border-strong); color: var(--ink); }
+    .filter-pill.active {
+      background: var(--ink);
+      color: #fff;
+      border-color: var(--ink);
+    }
+
+    .sample-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 22px;
+    }
+    .sample-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: var(--shadow-xs);
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    }
+    .sample-card:hover {
+      transform: translateY(-3px);
+      border-color: var(--border-strong);
+      box-shadow: var(--shadow-md);
+    }
+    .sample-card.hidden { display: none; }
+    .sample-thumb {
+      position: relative;
+      background: #f8fafc;
+      border-bottom: 1px solid var(--border);
+      overflow: hidden;
+      cursor: zoom-in;
+    }
+    .sample-thumb img {
+      width: 100%;
+      height: 250px;
+      object-fit: cover;
+      display: block;
+      transition: transform 0.35s ease;
+    }
+    .sample-card:hover .sample-thumb img { transform: scale(1.02); }
+    .sample-badge {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(6px);
+      border: 1px solid var(--border);
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .sample-body {
+      padding: 18px 20px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex: 1;
+    }
+    .sample-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .sample-top h3 {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 600;
+    }
+    .prompt-box {
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--ink-secondary);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* Lightbox Modal */
+    .modal {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .modal.open { display: flex; }
+    .modal-inner {
+      max-width: 1040px;
+      width: 100%;
+      background: var(--surface);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.28);
+      animation: fadeSlide 0.18s ease;
+    }
+    .modal-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+    .modal-inner img {
+      width: 100%;
+      max-height: 78vh;
+      object-fit: contain;
+      display: block;
+      background: #f8fafc;
+    }
+
+    /* Scroll reveal */
+    .reveal {
+      opacity: 0;
+      transform: translateY(14px);
+      transition: opacity 0.45s ease, transform 0.45s ease;
+    }
+    .reveal.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      padding: 36px 0;
+      font-size: 0.86rem;
+      color: var(--ink-muted);
+    }
+    .foot-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+    .foot-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
+    }
+    .foot-links a:hover { color: var(--ink); }
+
+    @media (max-width: 920px) {
+      .hero-grid, .doc-split, .sample-grid { grid-template-columns: 1fr; }
+      .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .nav-links { display: none; }
+    }
+    @media (max-width: 600px) {
+      .feature-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Page Reveal Loader -->
+  <div id="page-loader" aria-hidden="true">
+    <svg id="loader-logo" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="ai-chart-toolkit">
+      <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <path class="loader-s loader-k" pathLength="100" d="M36 36L16 64L36 92" stroke="#000000" stroke-width="9"/>
+        <path class="loader-s loader-k" pathLength="100" d="M92 36L112 64L92 92" stroke="#000000" stroke-width="9"/>
+        <path class="loader-s loader-l" pathLength="100" d="M44 78L57 59L69 69L81 50" stroke="#3B82F6" stroke-width="8"/>
+      </g>
+      <circle class="loader-d" cx="81" cy="50" r="7" fill="#10B981"/>
+    </svg>
+  </div>
+
+  <!-- Navigation -->
+  <nav class="nav">
+    <div class="nav-inner">
+      <a href="#top" class="brand">
+        <span class="brand-mark">
+          <img id="nav-logo" src="samples/ai-chart-toolkit-logo-and-favicon.svg" alt="ai-chart-toolkit logo" width="26" height="26" />
+        </span>
+        <span>ai-chart-toolkit</span>
+        <span class="version-pill">v2.0.1</span>
+      </a>
+      <div class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#docs">Documentation</a>
+        <a href="#samples">Samples &amp; Prompts</a>
+        <a href="https://pypi.org/project/ai-chart-toolkit/2.0.1/" target="_blank" rel="noopener">PyPI</a>
+      </div>
+      <div class="nav-actions">
+        <a class="btn" href="https://github.com/Prathvi321/Ai-Chart-Toolkit" target="_blank" rel="noopener">
+          <i data-lucide="github" size="15"></i> GitHub
+        </a>
+        <a class="btn btn-primary" href="#docs">
+          <i data-lucide="terminal" size="15"></i> Quickstart
+        </a>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Hero -->
+  <header id="top" class="hero bg-grid">
+    <div class="container hero-grid">
+      <div>
+        <div class="eyebrow">
+          <span class="eyebrow-dot"></span>
+          <span>Published on PyPI · Pillow-only · Python &ge;3.10</span>
+        </div>
+        <h1>Diagrams &amp; charts built for humans and AI agents.</h1>
+        <p class="hero-sub">
+          Generate crisp architecture diagrams, flowcharts, mindmaps, KPIs, and data charts from a fluent Python API, one-line CLI, MCP server, or REST API—with consistent curved or 90&deg; sharp-turn arrows.
+        </p>
+
+        <div class="install-bar">
+          <code id="pip-cmd">pip install ai-chart-toolkit==2.0.1</code>
+          <button class="copy-pill" onclick="copyText('pip-cmd', this)">
+            <i data-lucide="copy" size="13"></i> <span>Copy</span>
+          </button>
+        </div>
+
+        <div class="hero-meta">
+          <span><i data-lucide="layers" size="15"></i> 12 chart kinds</span>
+          <span><i data-lucide="spline" size="15"></i> Curved &amp; sharp arrows</span>
+          <span><i data-lucide="cpu" size="15"></i> Low-RAM RGB + SVG</span>
+          <span><i data-lucide="bot" size="15"></i> MCP &amp; REST ready</span>
+        </div>
+      </div>
+
+      <!-- Interactive Arrow Style Preview -->
+      <div class="preview-card">
+        <div class="preview-head">
+          <div class="preview-title">
+            <i data-lucide="git-branch" size="14"></i>
+            <span>Interactive Arrow Style</span>
+          </div>
+          <div class="segmented" role="tablist" aria-label="Arrow routing style">
+            <button type="button" class="active" onclick="setHeroArrow('curved', this)">Curved</button>
+            <button type="button" onclick="setHeroArrow('sharp', this)">Sharp 90&deg;</button>
+          </div>
+        </div>
+        <div class="preview-svg-wrap">
+          <svg viewBox="0 0 480 220" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#2563eb"/>
+              </marker>
+            </defs>
+            <!-- Edges -->
+            <path id="edge-1" class="svg-edge" d="M 118 58 C 155 58, 155 110, 192 110" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#arr)"/>
+            <path id="edge-2" class="svg-edge" d="M 118 162 C 155 162, 155 110, 192 110" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#arr)"/>
+            <path id="edge-3" class="svg-edge" d="M 294 110 C 330 110, 330 58, 366 58" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#arr)"/>
+            <path id="edge-4" class="svg-edge" d="M 294 110 C 330 110, 330 162, 366 162" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#arr)"/>
+            <path id="edge-skip" class="svg-edge" d="M 68 82 C 68 210, 416 210, 416 186" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+
+            <!-- Nodes -->
+            <rect x="18" y="34" width="100" height="48" rx="24" fill="#eff6ff" stroke="#2563eb" stroke-width="1.8"/>
+            <text x="68" y="62" text-anchor="middle" font-family="Inter,sans-serif" font-size="12" font-weight="600" fill="#0f172a">User Prompt</text>
+
+            <rect x="18" y="138" width="100" height="48" rx="10" fill="#f8fafc" stroke="#64748b" stroke-width="1.6"/>
+            <text x="68" y="166" text-anchor="middle" font-family="Inter,sans-serif" font-size="12" font-weight="600" fill="#0f172a">JSON Spec</text>
+
+            <rect x="194" y="84" width="100" height="52" rx="10" fill="#0f172a" stroke="#0f172a" stroke-width="1.6"/>
+            <text x="244" y="114" text-anchor="middle" font-family="Inter,sans-serif" font-size="12" font-weight="600" fill="#ffffff">Renderer</text>
+
+            <rect x="368" y="34" width="96" height="48" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.6"/>
+            <text x="416" y="62" text-anchor="middle" font-family="Inter,sans-serif" font-size="12" font-weight="600" fill="#0f172a">Retina PNG</text>
+
+            <rect x="368" y="138" width="96" height="48" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.6"/>
+            <text x="416" y="166" text-anchor="middle" font-family="Inter,sans-serif" font-size="12" font-weight="600" fill="#0f172a">Vector SVG</text>
+          </svg>
+        </div>
+        <div class="preview-foot">
+          <span id="hero-code-hint">Chart(...).arrows("curved")</span>
+          <span>100% consistent per image</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Features -->
+  <section id="features">
+    <div class="container">
+      <div class="sec-head reveal">
+        <div>
+          <span class="sec-label">Capabilities</span>
+          <h2>Everything needed, zero bloat.</h2>
+          <p class="sec-desc">Only Pillow is required at runtime. CLI, MCP server, REST API, and SVG export run on Python's standard library.</p>
+        </div>
+      </div>
+
+      <div class="feature-grid">
+        <div class="card reveal">
+          <div class="icon-box"><i data-lucide="layout-grid" size="19"></i></div>
+          <h3>12 Chart &amp; Diagram Kinds</h3>
+          <p><code>flowchart</code>, <code>architecture</code>, <code>mindmap</code>, <code>timeline</code>, <code>bar</code>, <code>horizontal_bar</code>, <code>line</code>, <code>area</code>, <code>pie</code>, <code>donut</code>, <code>scatter</code>, and <code>kpi</code>.</p>
+        </div>
+        <div class="card reveal">
+          <div class="icon-box"><i data-lucide="spline" size="19"></i></div>
+          <h3>Consistent Arrow Routing</h3>
+          <p>Lock an entire diagram to smooth cubic Bezier <code>curved</code> arrows or crisp 90&deg; <code>sharp</code> orthogonal turns—including skip-layer and loop edges.</p>
+        </div>
+        <div class="card reveal">
+          <div class="icon-box"><i data-lucide="terminal-square" size="19"></i></div>
+          <h3>4 Ways to Integrate</h3>
+          <p>Use the fluent Python API, one-line <code>ai-chart</code> CLI, stdio <code>ai-chart-mcp</code> server for AI agents, or <code>ai-chart-api</code> HTTP service.</p>
+        </div>
+        <div class="card reveal">
+          <div class="icon-box"><i data-lucide="gauge" size="19"></i></div>
+          <h3>Low-RAM &amp; Fast PNG</h3>
+          <p>Opaque renders allocate 3-byte RGB buffers, blend fills mathematically, cache fonts/colors, encode with <code>compress_level=1</code>, and guard against OOM sizes.</p>
+        </div>
+        <div class="card reveal">
+          <div class="icon-box"><i data-lucide="file-code-2" size="19"></i></div>
+          <h3>Retina PNG + Vector SVG</h3>
+          <p>Export supersampled <code>1x–4x</code> PNGs or crisp zero-dependency SVGs from the exact same geometry pass, with optional transparent backgrounds.</p>
+        </div>
+        <div class="card reveal">
+          <div class="icon-box"><i data-lucide="shield-check" size="19"></i></div>
+          <h3>Hardened for Agents</h3>
+          <p>MCP writes are sandboxed via <code>--output-dir</code>, REST auth uses <code>hmac.compare_digest</code>, and <code>ChartSpec</code> enforces safe canvas bounds.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Documentation Tabs -->
+  <section id="docs" style="padding-top: 16px;">
+    <div class="container">
+      <div class="sec-head reveal">
+        <div>
+          <span class="sec-label">Documentation</span>
+          <h2>Use it from anywhere.</h2>
+          <p class="sec-desc">Pick your workflow below—whether you are typing a quick terminal command, writing Python, or wiring up an AI agent.</p>
+        </div>
+      </div>
+
+      <div class="docs-shell reveal">
+        <div class="tab-bar" role="tablist">
+          <button class="tab-btn active" onclick="openTab('tab-cli', this)"><i data-lucide="terminal" size="15"></i> Users &amp; CLI</button>
+          <button class="tab-btn" onclick="openTab('tab-python', this)"><i data-lucide="code-2" size="15"></i> Python Developers</button>
+          <button class="tab-btn" onclick="openTab('tab-mcp', this)"><i data-lucide="bot" size="15"></i> AI Agents (MCP)</button>
+          <button class="tab-btn" onclick="openTab('tab-api', this)"><i data-lucide="server" size="15"></i> REST API</button>
+        </div>
+
+        <!-- Tab 1: CLI -->
+        <div id="tab-cli" class="tab-panel active">
+          <div class="doc-split">
+            <div class="doc-info">
+              <h3>One-line diagrams with <code>ai-chart</code></h3>
+              <p>Install from PyPI and turn compact arrow DSL or JSON specs into PNG or SVG files in seconds.</p>
+              <ul class="doc-list">
+                <li><i data-lucide="check-circle-2" size="16"></i><span>Use <code>|label|</code> or <code>[label]</code> for edge labels so colons inside URLs or node names stay intact.</span></li>
+                <li><i data-lucide="check-circle-2" size="16"></i><span>Pass <code>--arrows curved</code> or <code>--arrows sharp</code> to enforce one arrow style across the whole diagram.</span></li>
+                <li><i data-lucide="check-circle-2" size="16"></i><span>Run <code>ai-chart schema</code> to export the JSON Schema for structured LLM outputs.</span></li>
+              </ul>
+            </div>
+            <div class="code-box">
+              <div class="code-head">
+                <span>bash / powershell</span>
+                <button onclick="copyCode(this)">Copy</button>
+              </div>
+              <pre><code>pip install ai-chart-toolkit==2.0.1
+
+# Quick arrow DSL with sharp 90-degree arrows
+ai-chart quick "User{pill} -> |HTTPS| API{hexagon} -> DB{cylinder}" `
+  --title "Auth Flow" --theme blueprint --arrows sharp -o auth.png
+
+# Export vector SVG from a ChartSpec JSON file
+ai-chart render spec.json --arrows curved --theme midnight -o arch.svg
+
+# Print ChartSpec JSON Schema for LLMs
+ai-chart schema</code></pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Python -->
+        <div id="tab-python" class="tab-panel">
+          <div class="doc-split">
+            <div class="doc-info">
+              <h3>Fluent Python API</h3>
+              <p>Build architectures, flowcharts, and data charts with full type hints (<code>py.typed</code>) and zero boilerplate.</p>
+              <ul class="doc-list">
+                <li><i data-lucide="check-circle-2" size="16"></i><span>8 node shapes: <code>rounded</code>, <code>rect</code>, <code>pill</code>, <code>diamond</code>, <code>circle</code>, <code>hexagon</code>, <code>cylinder</code>, <code>note</code>.</span></li>
+                <li><i data-lucide="check-circle-2" size="16"></i><span>6 built-in themes: <code>light</code>, <code>dark</code>, <code>midnight</code>, <code>blueprint</code>, <code>warm</code>, <code>high_contrast</code>.</span></li>
+                <li><i data-lucide="check-circle-2" size="16"></i><span>Call <code>.save("out.png")</code>, <code>.to_svg()</code>, or <code>.to_base64()</code> directly.</span></li>
+              </ul>
+            </div>
+            <div class="code-box">
+              <div class="code-head">
+                <span>python</span>
+                <button onclick="copyCode(this)">Copy</button>
+              </div>
+              <pre><code>from ai_chart_toolkit import Chart
+
+(
+    Chart("Order Service", kind="architecture", theme="midnight")
+    .layout("left-right")
+    .arrows("curved")
+    .group("backend", "Backend Cluster")
+    .node("web", "Web Client", shape="pill", subtitle="Next.js 15")
+    .node("gw", "API Gateway", shape="hexagon", badge="JWT")
+    .node("svc", "Order Worker", shape="rounded", group="backend")
+    .node("db", "PostgreSQL", shape="cylinder", group="backend")
+    .edge("web", "gw", label="HTTPS")
+    .edge("gw", "svc", label="gRPC", style="dashed")
+    .edge("svc", "db", label="SQL")
+    .save("order_architecture.png", scale=2)
+)</code></pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: MCP -->
+        <div id="tab-mcp" class="tab-panel">
+          <div class="doc-split">
+            <div class="doc-info">
+              <h3>Native MCP Server (<code>ai-chart-mcp</code>)</h3>
+              <p>Connect Claude Desktop, Cursor, Antigravity, or Gemini CLI over stdio JSON-RPC 2.0 with zero external dependencies.</p>
+              <ul class="doc-list">
+                <li><i data-lucide="check-circle-2" size="16"></i><span>Tools exposed: <code>render_chart</code>, <code>render_quick_diagram</code>, <code>validate_spec</code>, <code>list_themes</code>.</span></li>
+                <li><i data-lucide="check-circle-2" size="16"></i><span>Restricts file writes inside <code>--output-dir</code> to prevent path traversal from untrusted prompts.</span></li>
+                <li><i data-lucide="check-circle-2" size="16"></i><span>Returns both saved file path and base64 image payload.</span></li>
+              </ul>
+            </div>
+            <div class="code-box">
+              <div class="code-head">
+                <span>mcp_config.json</span>
+                <button onclick="copyCode(this)">Copy</button>
+              </div>
+              <pre><code>{
+  "mcpServers": {
+    "ai-chart-toolkit": {
+      "command": "ai-chart-mcp",
+      "args": ["--output-dir", "./charts"]
+    }
+  }
+}</code></pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 4: REST API -->
+        <div id="tab-api" class="tab-panel">
+          <div class="doc-split">
+            <div class="doc-info">
+              <h3>Local or Sidecar REST API (<code>ai-chart-api</code>)</h3>
+              <p>Serve diagrams over HTTP for web apps, n8n automations, or local Ollama/Qwen agent loops.</p>
+              <ul class="doc-list">
+                <li><i data-lucide="check-circle-2" size="16"></i><span><code>GET /health</code>, <code>GET /themes</code>, <code>GET /schema</code></span></li>
+                <li><i data-lucide="check-circle-2" size="16"></i><span><code>POST /render</code> (full <code>ChartSpec</code> JSON) &amp; <code>POST /quick</code> (arrow DSL)</span></li>
+                <li><i data-lucide="check-circle-2" size="16"></i><span>Constant-time Bearer / <code>X-API-Key</code> auth and strict <code>png</code>/<code>svg</code> validation.</span></li>
+              </ul>
+            </div>
+            <div class="code-box">
+              <div class="code-head">
+                <span>shell + curl</span>
+                <button onclick="copyCode(this)">Copy</button>
+              </div>
+              <pre><code># Start the server
+ai-chart-api --host 127.0.0.1 --port 8765 --api-key my-secret
+
+# Render a diagram via HTTP
+curl -X POST http://127.0.0.1:8765/quick `
+  -H "Authorization: Bearer my-secret" `
+  -H "Content-Type: application/json" `
+  -d '{"dsl":"Client -> |gRPC| Worker -> DB{cylinder}","arrow_style":"sharp","format":"svg"}' `
+  -o diagram.svg</code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Sample Gallery -->
+  <section id="samples">
+    <div class="container">
+      <div class="sec-head reveal">
+        <div>
+          <span class="sec-label">Rendered with v2.0.1</span>
+          <h2>Samples &amp; exact prompts.</h2>
+          <p class="sec-desc">Every image below was generated directly by the newly published <code>ai-chart-toolkit==2.0.1</code> package. Click any image to inspect full resolution.</p>
+        </div>
+        <div class="filter-row">
+          <button class="filter-pill active" onclick="filterSamples('all', this)">All (6)</button>
+          <button class="filter-pill" onclick="filterSamples('curved', this)">Curved Arrows</button>
+          <button class="filter-pill" onclick="filterSamples('sharp', this)">Sharp 90&deg;</button>
+          <button class="filter-pill" onclick="filterSamples('data', this)">Data &amp; KPIs</button>
+        </div>
+      </div>
+
+      <div class="sample-grid">
+        <!-- Sample 1 -->
+        <article class="sample-card reveal" data-cat="curved">
+          <div class="sample-thumb" onclick="openModal('samples/01_arch_curved.png', 'Order Service Architecture (Curved)')">
+            <img src="samples/01_arch_curved.png" alt="Order Service Architecture rendered with curved arrows" loading="lazy" />
+            <span class="sample-badge">architecture · curved · midnight</span>
+          </div>
+          <div class="sample-body">
+            <div class="sample-top">
+              <h3>Order Service Architecture</h3>
+              <button class="copy-pill" onclick="copyPrompt(this)"><i data-lucide="copy" size="12"></i> <span>Copy prompt</span></button>
+            </div>
+            <div class="prompt-box">Prompt: "Create an architecture diagram for Order Service in midnight theme with curved arrows, a Backend Cluster group (Order Service, Redis Cache with TTL 5m badge, PostgreSQL), Web Client pill, and API Gateway hexagon with JWT badge."</div>
+          </div>
+        </article>
+
+        <!-- Sample 2 -->
+        <article class="sample-card reveal" data-cat="sharp">
+          <div class="sample-thumb" onclick="openModal('samples/02_arch_sharp.png', 'Self-Healing Deploy Loop (Sharp 90°)')">
+            <img src="samples/02_arch_sharp.png" alt="Self-Healing Deploy Loop rendered with sharp 90 degree arrows" loading="lazy" />
+            <span class="sample-badge">architecture · sharp 90&deg; · blueprint</span>
+          </div>
+          <div class="sample-body">
+            <div class="sample-top">
+              <h3>Self-Healing Deploy Loop</h3>
+              <button class="copy-pill" onclick="copyPrompt(this)"><i data-lucide="copy" size="12"></i> <span>Copy prompt</span></button>
+            </div>
+            <div class="prompt-box">Prompt: "Generate a blueprint diagram with sharp 90-degree arrows showing Git Push -> Nixpacks Build -> Health Check? diamond -> Live Edge (Pass) or Qwen Doctor hexagon (Fail) looping back to Patch &amp; Retry."</div>
+          </div>
+        </article>
+
+        <!-- Sample 3 -->
+        <article class="sample-card reveal" data-cat="curved">
+          <div class="sample-thumb" onclick="openModal('samples/03_flowchart_pipeline.png', 'RAG Agent Workflow (Light)')">
+            <img src="samples/03_flowchart_pipeline.png" alt="RAG Agent Workflow flowchart" loading="lazy" />
+            <span class="sample-badge">flowchart · curved · light</span>
+          </div>
+          <div class="sample-body">
+            <div class="sample-top">
+              <h3>RAG Agent Workflow</h3>
+              <button class="copy-pill" onclick="copyPrompt(this)"><i data-lucide="copy" size="12"></i> <span>Copy prompt</span></button>
+            </div>
+            <div class="prompt-box">ai-chart quick "User Query{pill} -> |Embed| Vector Search{cylinder} -> |Top-K| LLM Synthesis -> |Markdown| Cited Answer{note}" --title "RAG Agent Workflow" --theme light --arrows curved</div>
+          </div>
+        </article>
+
+        <!-- Sample 4 -->
+        <article class="sample-card reveal" data-cat="data">
+          <div class="sample-thumb" onclick="openModal('samples/04_donut_costs.png', 'Monthly Cloud Spend Donut')">
+            <img src="samples/04_donut_costs.png" alt="Monthly Cloud Spend donut chart" loading="lazy" />
+            <span class="sample-badge">donut · warm</span>
+          </div>
+          <div class="sample-body">
+            <div class="sample-top">
+              <h3>Monthly Cloud Spend</h3>
+              <button class="copy-pill" onclick="copyPrompt(this)"><i data-lucide="copy" size="12"></i> <span>Copy prompt</span></button>
+            </div>
+            <div class="prompt-box">Chart("Monthly Cloud Spend", kind="donut", theme="warm").labels("Compute", "Vector DB", "Storage", "Bandwidth").series("USD", [6400, 3800, 2200, 1800]).center("$14.2k")</div>
+          </div>
+        </article>
+
+        <!-- Sample 5 -->
+        <article class="sample-card reveal" data-cat="data">
+          <div class="sample-thumb" onclick="openModal('samples/05_bar_latency.png', 'Render Latency Comparison')">
+            <img src="samples/05_bar_latency.png" alt="Render latency bar chart" loading="lazy" />
+            <span class="sample-badge">bar · dark</span>
+          </div>
+          <div class="sample-body">
+            <div class="sample-top">
+              <h3>Render Latency Benchmark</h3>
+              <button class="copy-pill" onclick="copyPrompt(this)"><i data-lucide="copy" size="12"></i> <span>Copy prompt</span></button>
+            </div>
+            <div class="prompt-box">Chart("Render Latency (ms)", kind="bar", theme="dark").labels("Scale 1x", "Scale 2x", "SVG Export").series("v1 RGBA", [92, 260, 18]).series("v2.0.1 RGB", [24, 145, 1])</div>
+          </div>
+        </article>
+
+        <!-- Sample 6 -->
+        <article class="sample-card reveal" data-cat="data">
+          <div class="sample-thumb" onclick="openModal('samples/06_kpi_dashboard.png', 'Production Telemetry KPIs')">
+            <img src="samples/06_kpi_dashboard.png" alt="Production Telemetry KPI cards" loading="lazy" />
+            <span class="sample-badge">kpi · high_contrast</span>
+          </div>
+          <div class="sample-body">
+            <div class="sample-top">
+              <h3>Production Telemetry KPIs</h3>
+              <button class="copy-pill" onclick="copyPrompt(this)"><i data-lucide="copy" size="12"></i> <span>Copy prompt</span></button>
+            </div>
+            <div class="prompt-box">Chart("Production Telemetry", kind="kpi", theme="high_contrast").kpi("Uptime", "99.98%", delta="+0.02% MoM").kpi("P95 Latency", "14 ms", delta="-38% faster")</div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Lightbox Modal -->
+  <div id="lightbox" class="modal" onclick="if(event.target===this) closeModal()">
+    <div class="modal-inner">
+      <div class="modal-bar">
+        <strong id="modal-title">Preview</strong>
+        <button class="btn" onclick="closeModal()"><i data-lucide="x" size="15"></i> Close</button>
+      </div>
+      <img id="modal-img" src="" alt="" />
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <footer>
+    <div class="container foot-inner">
+      <div>
+        <strong>ai-chart-toolkit v2.0.1</strong> &middot; MIT License &middot; Built by <a href="https://github.com/Prathvi321" target="_blank" rel="noopener" style="text-decoration: underline;">Prathvi321</a>
+      </div>
+      <div class="foot-links">
+        <a href="https://pypi.org/project/ai-chart-toolkit/2.0.1/" target="_blank" rel="noopener">PyPI Package</a>
+        <a href="https://github.com/Prathvi321/Ai-Chart-Toolkit" target="_blank" rel="noopener">GitHub Repo</a>
+        <a href="https://github.com/Prathvi321/Ai-Chart-Toolkit/issues" target="_blank" rel="noopener">Report Issue</a>
+        <a href="#docs">CLI &amp; MCP Docs</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    lucide.createIcons();
+
+    // Page loader reveal -> zoom out and merge into navbar logo
+    (function runLoaderMerge() {
+      const loader = document.getElementById('page-loader');
+      const loaderLogo = document.getElementById('loader-logo');
+      const navLogo = document.getElementById('nav-logo');
+      if (!loader || !loaderLogo || !navLogo) return;
+
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduced) {
+        navLogo.classList.add('ready');
+        loader.remove();
+        return;
+      }
+
+      setTimeout(() => {
+        const from = loaderLogo.getBoundingClientRect();
+        const to = navLogo.getBoundingClientRect();
+        const dx = (to.left + to.width / 2) - (from.left + from.width / 2);
+        const dy = (to.top + to.height / 2) - (from.top + from.height / 2);
+        const scale = to.width / from.width;
+
+        loader.classList.add('merging');
+        loaderLogo.style.transform = `translate(${dx}px, ${dy}px) scale(${scale})`;
+
+        setTimeout(() => {
+          navLogo.classList.add('ready');
+          loaderLogo.style.opacity = '0';
+          setTimeout(() => loader.remove(), 220);
+        }, 620);
+      }, 1780);
+    })();
+
+    function copyText(id, btn) {
+      const txt = document.getElementById(id).textContent.trim();
+      navigator.clipboard.writeText(txt).then(() => flashCopied(btn));
+    }
+
+    function copyCode(btn) {
+      const code = btn.closest('.code-box').querySelector('pre code').textContent;
+      navigator.clipboard.writeText(code).then(() => {
+        const orig = btn.textContent;
+        btn.textContent = 'Copied';
+        setTimeout(() => btn.textContent = orig, 1400);
+      });
+    }
+
+    function copyPrompt(btn) {
+      const txt = btn.closest('.sample-body').querySelector('.prompt-box').textContent.trim();
+      navigator.clipboard.writeText(txt).then(() => flashCopied(btn));
+    }
+
+    function flashCopied(btn) {
+      btn.classList.add('copied');
+      const span = btn.querySelector('span');
+      const prev = span.textContent;
+      span.textContent = 'Copied';
+      setTimeout(() => {
+        btn.classList.remove('copied');
+        span.textContent = prev;
+      }, 1400);
+    }
+
+    function openTab(tabId, btn) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById(tabId).classList.add('active');
+    }
+
+    function setHeroArrow(mode, btn) {
+      btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const e1 = document.getElementById('edge-1');
+      const e2 = document.getElementById('edge-2');
+      const e3 = document.getElementById('edge-3');
+      const e4 = document.getElementById('edge-4');
+      const skip = document.getElementById('edge-skip');
+      const hint = document.getElementById('hero-code-hint');
+
+      if (mode === 'sharp') {
+        e1.setAttribute('d', 'M 118 58 L 155 58 L 155 110 L 192 110');
+        e2.setAttribute('d', 'M 118 162 L 155 162 L 155 110 L 192 110');
+        e3.setAttribute('d', 'M 294 110 L 330 110 L 330 58 L 366 58');
+        e4.setAttribute('d', 'M 294 110 L 330 110 L 330 162 L 366 162');
+        skip.setAttribute('d', 'M 68 82 L 68 206 L 416 206 L 416 186');
+        hint.textContent = 'Chart(...).arrows("sharp")';
+      } else {
+        e1.setAttribute('d', 'M 118 58 C 155 58, 155 110, 192 110');
+        e2.setAttribute('d', 'M 118 162 C 155 162, 155 110, 192 110');
+        e3.setAttribute('d', 'M 294 110 C 330 110, 330 58, 366 58');
+        e4.setAttribute('d', 'M 294 110 C 330 110, 330 162, 366 162');
+        skip.setAttribute('d', 'M 68 82 C 68 210, 416 210, 416 186');
+        hint.textContent = 'Chart(...).arrows("curved")';
+      }
+    }
+
+    function filterSamples(cat, btn) {
+      document.querySelectorAll('.filter-pill').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.querySelectorAll('.sample-card').forEach(card => {
+        const show = cat === 'all' || card.dataset.cat === cat;
+        card.classList.toggle('hidden', !show);
+      });
+    }
+
+    function openModal(src, title) {
+      document.getElementById('modal-img').src = src;
+      document.getElementById('modal-title').textContent = title;
+      document.getElementById('lightbox').classList.add('open');
+    }
+
+    function closeModal() {
+      document.getElementById('lightbox').classList.remove('open');
+    }
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') closeModal();
+    });
+
+    // Scroll reveal observer
+    const io = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('visible');
+          io.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.08 });
+    document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+  </script>
+</body>
+</html>

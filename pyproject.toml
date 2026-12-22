@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ai-chart-toolkit"
-version = "2.0.1"
+version = "2.0.2"
 description = "Universal Blueprint, Diagram & Data Chart Generator for Developers, Users, and AI Agents (CLI, Python API, MCP, and REST)."
 readme = "README.md"
 license = "MIT"
@@ -51,7 +51,8 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Prathvi321/Ai-Chart-Toolkit"
+Homepage = "https://ai-chart-tool.netlify.app/"
+Documentation = "https://ai-chart-tool.netlify.app/#docs"
 Repository = "https://github.com/Prathvi321/Ai-Chart-Toolkit"
 Issues = "https://github.com/Prathvi321/Ai-Chart-Toolkit/issues"
 

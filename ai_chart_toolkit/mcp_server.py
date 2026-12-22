@@ -173,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
                 result: Any = {
                     "protocolVersion": "2024-11-05",
                     "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "ai-chart-toolkit", "version": "2.0.1"},
+                    "serverInfo": {"name": "ai-chart-toolkit", "version": "2.0.2"},
                 }
             elif method == "tools/list":
                 result = {"tools": MCP_TOOLS}

@@ -1,4 +1,8 @@
-# ai-chart-toolkit v2.0.0
+# ai-chart-toolkit
+
+**Website & Live Docs:** https://ai-chart-tool.netlify.app/  
+**PyPI:** https://pypi.org/project/ai-chart-toolkit/  
+**GitHub:** https://github.com/Prathvi321/Ai-Chart-Toolkit
 
 Universal diagram, blueprint, and data chart generator built for **both developers/users and AI agents** (Claude, Gemini, Codex, Ollama, Cursor, and custom pipelines). Zero bloat—only `Pillow` is required; the CLI, MCP server, REST API, and SVG exporter all run on Python's standard library.
 
