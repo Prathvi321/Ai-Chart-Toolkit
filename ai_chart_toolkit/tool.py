@@ -145,7 +145,7 @@ def execute_chart_tool(chart_type: str, params: dict[str, Any]) -> dict[str, Any
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="ai-chart", description="ai-chart-toolkit v2.0.0 CLI")
+    parser = argparse.ArgumentParser(prog="ai-chart", description="ai-chart-toolkit v2.0.1 CLI")
     sub = parser.add_subparsers(dest="command")
 
     p_quick = sub.add_parser("quick", help="Render diagram from arrow DSL")

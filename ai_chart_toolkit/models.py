@@ -35,6 +35,8 @@ NODE_SHAPES: tuple[str, ...] = (
 EDGE_STYLES: tuple[str, ...] = ("solid", "dashed", "dotted")
 EDGE_ROUTINGS: tuple[str, ...] = ("curved", "orthogonal", "straight")
 ARROW_STYLES: tuple[str, ...] = ("curved", "sharp", "orthogonal")
+MAX_CANVAS_DIM: int = 4096
+MAX_TOTAL_PIXELS: int = 36_000_000
 
 
 def normalize_arrow_style(style: str) -> str:
@@ -189,6 +191,9 @@ class SeriesSpec:
             if isinstance(p, (list, tuple)) and len(p) >= 2:
                 pts.append((float(p[0]), float(p[1])))
         vals = [float(v) for v in (data.get("values", []) or [])]
+        x_vals = data.get("x_values")
+        if not pts and isinstance(x_vals, list) and vals:
+            pts = [(float(x), float(y)) for x, y in zip(x_vals, vals)]
         return cls(
             name=str(data.get("name", "Series")),
             values=vals,
@@ -255,6 +260,8 @@ class ChartSpec:
             )
         if self.width < 240 or self.height < 180:
             errors.append("Canvas width must be >= 240 and height >= 180.")
+        if self.width > MAX_CANVAS_DIM or self.height > MAX_CANVAS_DIM:
+            errors.append(f"Canvas dimensions must be <= {MAX_CANVAS_DIM}x{MAX_CANVAS_DIM}.")
         node_ids = {n.id for n in self.nodes}
         for e in self.edges:
             if e.source not in node_ids:
@@ -312,6 +319,10 @@ class ChartSpec:
             labels = [str(item.get("label", "")) for item in d_list]
             series = [SeriesSpec(name="Values", values=[float(item.get("value", 0)) for item in d_list])]
 
+        raw_w = int(data.get("width", 1280))
+        raw_h = int(data.get("height", 720))
+        clamped_w = max(240, min(MAX_CANVAS_DIM, raw_w))
+        clamped_h = max(180, min(MAX_CANVAS_DIM, raw_h))
         return cls(
             title=str(data.get("title", "")),
             kind=kind,
@@ -320,8 +331,8 @@ class ChartSpec:
             theme_overrides=dict(data.get("theme_overrides", {}) or {}),
             layout=layout,
             arrow_style=arrow_style,
-            width=int(data.get("width", 1280)),
-            height=int(data.get("height", 720)),
+            width=clamped_w,
+            height=clamped_h,
             nodes=nodes,
             edges=edges,
             groups=groups,
@@ -403,9 +414,16 @@ def parse_quick_dsl(
             # Actually standard DSL: "User{pill} -> API : HTTPS -> Auth?{diamond}"
             # So ": HTTPS" is attached to the target BEFORE the next arrow, or after arrow!
             edge_label = ""
-            if ":" in next_raw:
-                # Split first ":" only if not inside braces
-                left, right = next_raw.split(":", 1)
+            if next_raw.startswith("|") and "|" in next_raw[1:]:
+                lbl_part, rest_part = next_raw[1:].split("|", 1)
+                edge_label = lbl_part.strip()
+                next_node_raw = rest_part.strip()
+            elif next_raw.startswith("[") and "]" in next_raw[1:]:
+                lbl_part, rest_part = next_raw[1:].split("]", 1)
+                edge_label = lbl_part.strip()
+                next_node_raw = rest_part.strip()
+            elif " : " in next_raw and "://" not in next_raw:
+                left, right = next_raw.split(" : ", 1)
                 next_node_raw = left.strip()
                 edge_label = right.strip()
             else:

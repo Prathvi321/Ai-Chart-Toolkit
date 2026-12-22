@@ -249,6 +249,69 @@ class TestToolkitV2(unittest.TestCase):
                 self.assertTrue(res_hi["success"], res_hi.get("error"))
                 self.assertTrue(Path(res_hi["output_path"]).exists())
 
+    def test_security_bounds_and_api_hardening(self) -> None:
+        import http.client
+        import threading
+        from ai_chart_toolkit.api_server import create_handler
+        from ai_chart_toolkit.models import MAX_CANVAS_DIM
+        from http.server import HTTPServer
+
+        # 1. Canvas upper-bound clamping in from_dict and validation
+        clamped = ChartSpec.from_dict({"kind": "flowchart", "width": 50000, "height": 50000})
+        self.assertEqual(clamped.width, MAX_CANVAS_DIM)
+        self.assertEqual(clamped.height, MAX_CANVAS_DIM)
+        bad = ChartSpec(kind="flowchart", width=10000, height=10000, nodes=[])
+        self.assertTrue(any("4096" in e for e in bad.validate()))
+
+        # 2. Quick DSL preserves URLs and bracket/pipe labels
+        s1 = parse_quick_dsl("Client -> |HTTPS| https://api.example.com -> HTTP 200: OK")
+        self.assertEqual(s1.edges[0].label, "HTTPS")
+        self.assertEqual(s1.nodes[1].label, "https://api.example.com")
+        self.assertEqual(s1.nodes[2].label, "HTTP 200: OK")
+
+        # 3. MCP path traversal rejection
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                handle_tool_call(
+                    "render_quick_diagram",
+                    {"dsl": "A -> B", "output_path": "../outside.png"},
+                    output_dir=Path(tmp),
+                )
+
+        # 4. API server query strings, format validation, auth, and Content-Length
+        srv = HTTPServer(("127.0.0.1", 0), create_handler(api_key="secret123"))
+        port = srv.server_address[1]
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request("GET", "/health?check=1", headers={"Authorization": "Bearer secret123"})
+            r1 = conn.getresponse()
+            r1.read()
+            self.assertEqual(r1.status, 200)
+
+            conn.request(
+                "POST",
+                "/quick",
+                body=json.dumps({"dsl": "A -> B", "format": "gif"}),
+                headers={
+                    "Authorization": "Bearer secret123",
+                    "Content-Type": "application/json",
+                },
+            )
+            r2 = conn.getresponse()
+            r2.read()
+            self.assertEqual(r2.status, 400)
+
+            conn.request("GET", "/health", headers={"Authorization": "Bearer wrong"})
+            r3 = conn.getresponse()
+            r3.read()
+            self.assertEqual(r3.status, 401)
+            conn.close()
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

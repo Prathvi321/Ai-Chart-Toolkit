@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hmac
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
+from urllib.parse import urlsplit
 
 from .models import get_chart_spec_schema, parse_quick_dsl
 from .renderer import render_chart
@@ -28,7 +30,8 @@ def create_handler(api_key: str = "") -> type[BaseHTTPRequestHandler]:
                 return True
             auth = self.headers.get("Authorization", "")
             x_key = self.headers.get("X-API-Key", "")
-            if auth == f"Bearer {api_key}" or x_key == api_key:
+            expected_bearer = f"Bearer {api_key}"
+            if hmac.compare_digest(auth, expected_bearer) or hmac.compare_digest(x_key, api_key):
                 return True
             self._send_json(401, {"error": "Unauthorized"})
             return False
@@ -36,11 +39,12 @@ def create_handler(api_key: str = "") -> type[BaseHTTPRequestHandler]:
         def do_GET(self) -> None:
             if not self._check_auth():
                 return
-            if self.path == "/health":
-                self._send_json(200, {"status": "ok", "version": "2.0.0"})
-            elif self.path == "/themes":
+            route = urlsplit(self.path).path
+            if route == "/health":
+                self._send_json(200, {"status": "ok", "version": "2.0.1"})
+            elif route == "/themes":
                 self._send_json(200, {"themes": list_themes()})
-            elif self.path == "/schema":
+            elif route == "/schema":
                 self._send_json(200, get_chart_spec_schema())
             else:
                 self._send_json(404, {"error": "Not found"})
@@ -48,18 +52,30 @@ def create_handler(api_key: str = "") -> type[BaseHTTPRequestHandler]:
         def do_POST(self) -> None:
             if not self._check_auth():
                 return
-            length = int(self.headers.get("Content-Length", 0))
+            route = urlsplit(self.path).path
+            raw_len = self.headers.get("Content-Length", "0")
+            try:
+                length = int(raw_len)
+            except ValueError:
+                self._send_json(400, {"error": "Invalid Content-Length header"})
+                return
+            if length < 0 or length > 10_000_000:
+                self._send_json(400, {"error": "Invalid or oversized Content-Length"})
+                return
             raw = self.rfile.read(length)
             try:
                 payload = json.loads(raw.decode("utf-8")) if raw else {}
-                fmt = str(payload.get("format", "png")).lower()
+                fmt = str(payload.get("format", "png")).strip().lower()
+                if fmt not in ("png", "svg"):
+                    self._send_json(400, {"error": f"Unsupported format '{fmt}'. Must be 'png' or 'svg'."})
+                    return
                 scale = int(payload.get("scale", 2))
                 transparent = bool(payload.get("transparent", False))
                 as_b64 = bool(payload.get("base64", False))
 
-                if self.path == "/render":
+                if route == "/render":
                     data = render_chart(payload, output_format=fmt, scale=scale, transparent=transparent)
-                elif self.path == "/quick":
+                elif route == "/quick":
                     spec = parse_quick_dsl(
                         str(payload.get("dsl", "")),
                         title=str(payload.get("title", "")),
@@ -99,7 +115,7 @@ def main(argv: list[str] | None = None) -> int:
     ns = parser.parse_args(argv)
 
     server = HTTPServer((ns.host, ns.port), create_handler(ns.api_key))
-    print(f"ai-chart-api v2.0.0 listening on http://{ns.host}:{ns.port}")
+    print(f"ai-chart-api v2.0.1 listening on http://{ns.host}:{ns.port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

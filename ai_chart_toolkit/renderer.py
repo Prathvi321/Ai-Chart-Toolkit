@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import html
 import io
 import math
@@ -11,6 +12,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 from .models import (
     GRAPH_KINDS,
+    MAX_CANVAS_DIM,
+    MAX_TOTAL_PIXELS,
     ChartSpec,
     EdgeSpec,
     NodeSpec,
@@ -19,6 +22,7 @@ from .models import (
 from .themes import Theme, get_theme
 
 
+@functools.lru_cache(maxsize=64)
 def _load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     candidates = (
         ["arialbd.ttf", "DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf"]
@@ -33,6 +37,7 @@ def _load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageF
     return ImageFont.load_default()
 
 
+@functools.lru_cache(maxsize=128)
 def _hex_to_rgba(hex_color: str, alpha: int = 255) -> tuple[int, int, int, int]:
     h = hex_color.strip().lstrip("#")
     if len(h) == 3:
@@ -42,28 +47,61 @@ def _hex_to_rgba(hex_color: str, alpha: int = 255) -> tuple[int, int, int, int]:
     return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), alpha)
 
 
+@functools.lru_cache(maxsize=128)
+def _blend_rgb(fg_hex: str, bg_hex: str, alpha: int) -> tuple[int, int, int]:
+    """Mathematically blend fg over bg for RGB surfaces without allocating an RGBA overlay."""
+    fr, fg, fb, _ = _hex_to_rgba(fg_hex, 255)
+    if alpha >= 255:
+        return (fr, fg, fb)
+    br, bg_g, bb, _ = _hex_to_rgba(bg_hex, 255)
+    a = max(0, min(255, alpha)) / 255.0
+    inv = 1.0 - a
+    return (int(fr * a + br * inv), int(fg * a + bg_g * inv), int(fb * a + bb * inv))
+
+
 class _DrawingSurface:
     """Dual PNG + SVG drawing surface so geometry is computed once."""
 
     def __init__(self, width: int, height: int, scale: int, fmt: str, bg: str, transparent: bool) -> None:
-        self.w = width
-        self.h = height
-        self.s = max(1, min(4, scale)) if fmt == "png" else 1
+        self.w = max(240, min(MAX_CANVAS_DIM, width))
+        self.h = max(180, min(MAX_CANVAS_DIM, height))
+        s = max(1, min(4, scale)) if fmt == "png" else 1
+        while s > 1 and (self.w * self.h * s * s) > MAX_TOTAL_PIXELS:
+            s -= 1
+        self.s = s
         self.fmt = fmt
+        self.bg = bg
         self.transparent = transparent
         self.svg_parts: list[str] = []
         if fmt == "png":
-            bg_rgba = (0, 0, 0, 0) if transparent else _hex_to_rgba(bg, 255)
-            self.img = Image.new("RGBA", (width * self.s, height * self.s), bg_rgba)
-            self.draw = ImageDraw.Draw(self.img, "RGBA")
+            if transparent:
+                self.img = Image.new("RGBA", (self.w * self.s, self.h * self.s), (0, 0, 0, 0))
+                self.draw = ImageDraw.Draw(self.img, "RGBA")
+            else:
+                bg_rgb = _hex_to_rgba(bg, 255)[:3]
+                self.img = Image.new("RGB", (self.w * self.s, self.h * self.s), bg_rgb)
+                self.draw = ImageDraw.Draw(self.img)
         else:
             bg_attr = "" if transparent else f' style="background:{html.escape(bg)}"'
             self.svg_parts.append(
-                f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
-                f'viewBox="0 0 {width} {height}"{bg_attr}>'
+                f'<svg xmlns="http://www.w3.org/2000/svg" width="{self.w}" height="{self.h}" '
+                f'viewBox="0 0 {self.w} {self.h}"{bg_attr}>'
             )
             if not transparent:
-                self.svg_parts.append(f'<rect width="{width}" height="{height}" fill="{html.escape(bg)}"/>')
+                self.svg_parts.append(f'<rect width="{self.w}" height="{self.h}" fill="{html.escape(bg)}"/>')
+
+    def _png_fill(self, fill: str, alpha: int = 255) -> tuple[int, ...] | None:
+        if not fill:
+            return None
+        if self.transparent:
+            return _hex_to_rgba(fill, alpha)
+        return _blend_rgb(fill, self.bg, alpha)
+
+    def _png_stroke(self, color: str) -> tuple[int, ...] | None:
+        if not color:
+            return None
+        rgba = _hex_to_rgba(color, 255)
+        return rgba if self.transparent else rgba[:3]
 
     def rect(
         self,
@@ -80,8 +118,8 @@ class _DrawingSurface:
         alpha: int = 255,
     ) -> None:
         if self.fmt == "png":
-            f_col = _hex_to_rgba(fill, alpha) if fill else None
-            o_col = _hex_to_rgba(outline, 255) if outline else None
+            f_col = self._png_fill(fill, alpha)
+            o_col = self._png_stroke(outline)
             coords = [x1 * self.s, y1 * self.s, x2 * self.s, y2 * self.s]
             if dashed and o_col:
                 if f_col:
@@ -199,8 +237,8 @@ class _DrawingSurface:
     ) -> None:
         if self.fmt == "png":
             s_pts = [(x * self.s, y * self.s) for x, y in pts]
-            f_col = _hex_to_rgba(fill, alpha) if fill else None
-            o_col = _hex_to_rgba(outline, 255) if outline else None
+            f_col = self._png_fill(fill, alpha)
+            o_col = self._png_stroke(outline)
             self.draw.polygon(s_pts, fill=f_col, outline=o_col, width=max(1, int(round(width * self.s))) if o_col else 0)
         else:
             p_str = " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
@@ -223,8 +261,8 @@ class _DrawingSurface:
         alpha: int = 255,
     ) -> None:
         if self.fmt == "png":
-            f_col = _hex_to_rgba(fill, alpha) if fill else None
-            o_col = _hex_to_rgba(outline, 255) if outline else None
+            f_col = self._png_fill(fill, alpha)
+            o_col = self._png_stroke(outline)
             self.draw.ellipse(
                 [(cx - r) * self.s, (cy - r) * self.s, (cx + r) * self.s, (cy + r) * self.s],
                 fill=f_col,
@@ -301,8 +339,11 @@ class _DrawingSurface:
     def export(self) -> bytes:
         if self.fmt == "png":
             buf = io.BytesIO()
-            self.img.save(buf, format="PNG")
-            return buf.getvalue()
+            try:
+                self.img.save(buf, format="PNG", compress_level=1)
+                return buf.getvalue()
+            finally:
+                self.img.close()
         self.svg_parts.append("</svg>")
         return "\n".join(self.svg_parts).encode("utf-8")
 

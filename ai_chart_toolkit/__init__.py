@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 """
-ai-chart-toolkit v2.0.0
+ai-chart-toolkit v2.0.1
 Universal diagram, blueprint, and data chart generator for developers and AI agents.
 """
 
-__version__ = "2.0.0"
+__version__ = "2.0.1"
 
 from .engine import (
     PALETTES,
