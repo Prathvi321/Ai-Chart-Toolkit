@@ -1,117 +1,172 @@
-# -*- coding: utf-8 -*-
-"""
-ai_chart_toolkit.mcp_server
-Model Context Protocol (MCP) JSON-RPC 2.0 stdio server.
-Compatible with Claude Desktop, Claude Code, Cursor, Antigravity IDE, Zed, OpenHands.
-"""
+from __future__ import annotations
 
-import sys
+import base64
 import json
-import logging
-from .schemas import UNIFIED_TOOL_SCHEMA
-from .tool import execute_chart_tool
+import sys
+from pathlib import Path
+from typing import Any
 
-logging.basicConfig(level=logging.ERROR, stream=sys.stderr)
+from .models import ChartSpec, get_chart_spec_schema, parse_quick_dsl
+from .renderer import render_chart
+from .themes import list_themes
 
-TOOLS = [
+MCP_TOOLS: list[dict[str, Any]] = [
     {
-        "name": "generate_chart",
-        "description": UNIFIED_TOOL_SCHEMA["description"],
-        "inputSchema": UNIFIED_TOOL_SCHEMA["parameters"]
-    }
+        "name": "render_chart",
+        "description": "Render a full ChartSpec JSON object into PNG or SVG (returns file path and/or base64).",
+        "inputSchema": {
+            "type": "object",
+            "required": ["spec"],
+            "properties": {
+                "spec": get_chart_spec_schema(),
+                "format": {"type": "string", "enum": ["png", "svg"], "default": "png"},
+                "scale": {"type": "integer", "minimum": 1, "maximum": 4, "default": 2},
+                "transparent": {"type": "boolean", "default": False},
+                "output_path": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "render_quick_diagram",
+        "description": "Render a diagram from compact arrow DSL (e.g., 'User{pill} -> API -> DB{cylinder}').",
+        "inputSchema": {
+            "type": "object",
+            "required": ["dsl"],
+            "properties": {
+                "dsl": {"type": "string"},
+                "title": {"type": "string", "default": ""},
+                "kind": {"type": "string", "default": "flowchart"},
+                "theme": {"type": "string", "default": "blueprint"},
+                "layout": {"type": "string", "default": "left-right"},
+                "arrow_style": {
+                    "type": "string",
+                    "enum": ["curved", "sharp", "orthogonal"],
+                    "default": "curved",
+                },
+                "format": {"type": "string", "enum": ["png", "svg"], "default": "png"},
+                "scale": {"type": "integer", "default": 2},
+                "output_path": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "validate_spec",
+        "description": "Validate a ChartSpec JSON object and return any schema or graph errors.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["spec"],
+            "properties": {"spec": {"type": "object"}},
+        },
+    },
+    {
+        "name": "list_themes",
+        "description": "List all available built-in themes in ai-chart-toolkit.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
 ]
 
-def handle_message(msg: dict) -> dict:
-    method = msg.get("method")
-    msg_id = msg.get("id")
 
-    if method == "initialize":
+def handle_tool_call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    """Execute one MCP tool call and return structured JSON content."""
+    if name == "list_themes":
+        return {"themes": list_themes()}
+
+    if name == "validate_spec":
+        spec = ChartSpec.from_dict(arguments.get("spec", {}))
+        errors = spec.validate()
+        return {"valid": len(errors) == 0, "errors": errors}
+
+    if name == "render_quick_diagram":
+        dsl = str(arguments.get("dsl", ""))
+        spec = parse_quick_dsl(
+            dsl,
+            title=str(arguments.get("title", "")),
+            kind=str(arguments.get("kind", "flowchart")),
+            theme=str(arguments.get("theme", "blueprint")),
+            layout=str(arguments.get("layout", "left-right")),
+            arrow_style=str(arguments.get("arrow_style", arguments.get("arrows", "curved"))),
+        )
+        fmt = str(arguments.get("format", "png")).lower()
+        data = render_chart(
+            spec,
+            output_format=fmt,
+            scale=int(arguments.get("scale", 2)),
+        )
+        out_path = arguments.get("output_path")
+        if out_path:
+            p = Path(str(out_path))
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
         return {
-            "jsonrpc": "2.0",
-            "id": msg_id,
-            "result": {
-                "protocolVersion": "2024-11-05",
-                "capabilities": {
-                    "tools": {}
-                },
-                "serverInfo": {
-                    "name": "ai-chart-toolkit-mcp",
-                    "version": "1.0.1"
-                }
-            }
+            "format": fmt,
+            "bytes": len(data),
+            "output_path": str(out_path) if out_path else None,
+            "data_base64": base64.b64encode(data).decode("ascii"),
         }
 
-    elif method == "notifications/initialized":
-        return None
-
-    elif method == "tools/list":
+    if name == "render_chart":
+        spec_dict = arguments.get("spec", arguments)
+        fmt = str(arguments.get("format", "png")).lower()
+        data = render_chart(
+            spec_dict,
+            output_format=fmt,
+            scale=int(arguments.get("scale", 2)),
+            transparent=bool(arguments.get("transparent", False)),
+        )
+        out_path = arguments.get("output_path")
+        if out_path:
+            p = Path(str(out_path))
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
         return {
-            "jsonrpc": "2.0",
-            "id": msg_id,
-            "result": {
-                "tools": TOOLS
-            }
+            "format": fmt,
+            "bytes": len(data),
+            "output_path": str(out_path) if out_path else None,
+            "data_base64": base64.b64encode(data).decode("ascii"),
         }
 
-    elif method == "tools/call":
-        params = msg.get("params", {})
-        tool_name = params.get("name")
-        args = params.get("arguments", {})
+    raise ValueError(f"Unknown MCP tool: {name}")
 
-        if tool_name == "generate_chart":
-            chart_type = args.pop("chart_type", "flowchart")
-            res = execute_chart_tool(chart_type, args)
-            return {
-                "jsonrpc": "2.0",
-                "id": msg_id,
-                "result": {
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": json.dumps(res, indent=2)
-                        }
-                    ],
-                    "isError": not res.get("success", False)
-                }
-            }
-        else:
-            return {
-                "jsonrpc": "2.0",
-                "id": msg_id,
-                "error": {
-                    "code": -32601,
-                    "message": f"Method not found: {tool_name}"
-                }
-            }
 
-    elif method == "ping":
-        return {"jsonrpc": "2.0", "id": msg_id, "result": {}}
-
-    else:
-        return {
-            "jsonrpc": "2.0",
-            "id": msg_id,
-            "error": {
-                "code": -32601,
-                "message": f"Unknown method: {method}"
-            }
-        }
-
-def main():
-    """Runs the MCP server over standard input and output."""
-    for line in sys.stdin:
-        line = line.strip()
+def main() -> int:
+    """Run stdio JSON-RPC 2.0 MCP server."""
+    for raw_line in sys.stdin:
+        line = raw_line.strip()
         if not line:
             continue
+        req_id: Any = None
         try:
             req = json.loads(line)
-            res = handle_message(req)
-            if res is not None:
-                sys.stdout.write(json.dumps(res) + "\n")
-                sys.stdout.flush()
-        except Exception as e:
-            sys.stderr.write(f"MCP error: {e}\n")
-            sys.stderr.flush()
+            req_id = req.get("id")
+            method = req.get("method", "")
+            params = req.get("params", {}) or {}
+
+            if method == "initialize":
+                result: Any = {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "ai-chart-toolkit", "version": "2.0.0"},
+                }
+            elif method == "tools/list":
+                result = {"tools": MCP_TOOLS}
+            elif method == "tools/call":
+                tool_name = str(params.get("name", ""))
+                tool_args = params.get("arguments", {}) or {}
+                payload = handle_tool_call(tool_name, tool_args)
+                result = {"content": [{"type": "text", "text": json.dumps(payload)}]}
+            elif method == "notifications/initialized":
+                continue
+            else:
+                result = {}
+
+            resp = {"jsonrpc": "2.0", "id": req_id, "result": result}
+        except Exception as exc:
+            resp = {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32000, "message": str(exc)}}
+
+        sys.stdout.write(json.dumps(resp) + "\n")
+        sys.stdout.flush()
+    return 0
+
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -1,83 +1,111 @@
-# -*- coding: utf-8 -*-
-"""
-ai_chart_toolkit.api_server
-Zero-dependency HTTP REST API server for web agents, cURL, and cloud integrations.
-Listens on port 8000 by default (configurable via PORT env var).
-"""
+from __future__ import annotations
 
-import os
-import sys
+import argparse
+import base64
 import json
-from http.server import HTTPServer, BaseHTTPRequestHandler
-from .tool import execute_chart_tool
-from .schemas import UNIFIED_TOOL_SCHEMA
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import Any
 
-class ChartHTTPHandler(BaseHTTPRequestHandler):
-    def _send_json(self, status_code: int, data: dict):
-        body = json.dumps(data, indent=2).encode("utf-8")
-        self.send_response(status_code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.end_headers()
-        self.wfile.write(body)
+from .models import get_chart_spec_schema, parse_quick_dsl
+from .renderer import render_chart
+from .themes import list_themes
 
-    def do_OPTIONS(self):
-        self._send_json(200, {"status": "ok"})
 
-    def do_GET(self):
-        if self.path in ["/", "/health"]:
-            self._send_json(200, {
-                "service": "ai-chart-toolkit-api",
-                "version": "1.0.1",
-                "status": "healthy",
-                "endpoints": {
-                    "POST /render": "Execute chart generation with JSON payload",
-                    "GET /schema": "Retrieve tool definition JSON schema",
-                    "GET /health": "Health check"
-                }
-            })
-        elif self.path == "/schema":
-            self._send_json(200, UNIFIED_TOOL_SCHEMA)
-        else:
-            self._send_json(404, {"error": "Not Found"})
+def create_handler(api_key: str = "") -> type[BaseHTTPRequestHandler]:
+    """Create HTTP handler class optionally protected by an API key."""
 
-    def do_POST(self):
-        if self.path in ["/render", "/generate"]:
-            content_length = int(self.headers.get("Content-Length", 0))
-            if content_length == 0:
-                self._send_json(400, {"success": False, "error": "Empty request body."})
+    class ChartAPIHandler(BaseHTTPRequestHandler):
+        def _send_json(self, code: int, data: Any) -> None:
+            body = json.dumps(data).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _check_auth(self) -> bool:
+            if not api_key:
+                return True
+            auth = self.headers.get("Authorization", "")
+            x_key = self.headers.get("X-API-Key", "")
+            if auth == f"Bearer {api_key}" or x_key == api_key:
+                return True
+            self._send_json(401, {"error": "Unauthorized"})
+            return False
+
+        def do_GET(self) -> None:
+            if not self._check_auth():
                 return
+            if self.path == "/health":
+                self._send_json(200, {"status": "ok", "version": "2.0.0"})
+            elif self.path == "/themes":
+                self._send_json(200, {"themes": list_themes()})
+            elif self.path == "/schema":
+                self._send_json(200, get_chart_spec_schema())
+            else:
+                self._send_json(404, {"error": "Not found"})
 
-            body = self.rfile.read(content_length).decode("utf-8")
+        def do_POST(self) -> None:
+            if not self._check_auth():
+                return
+            length = int(self.headers.get("Content-Length", 0))
+            raw = self.rfile.read(length)
             try:
-                payload = json.loads(body)
-            except json.JSONDecodeError as e:
-                self._send_json(400, {"success": False, "error": f"Invalid JSON: {e}"})
-                return
+                payload = json.loads(raw.decode("utf-8")) if raw else {}
+                fmt = str(payload.get("format", "png")).lower()
+                scale = int(payload.get("scale", 2))
+                transparent = bool(payload.get("transparent", False))
+                as_b64 = bool(payload.get("base64", False))
 
-            chart_type = payload.pop("chart_type", payload.pop("type", "flowchart"))
-            result = execute_chart_tool(chart_type, payload)
-            status = 200 if result.get("success") else 400
-            self._send_json(status, result)
-        else:
-            self._send_json(404, {"error": f"Path '{self.path}' not found. Use POST /render."})
+                if self.path == "/render":
+                    data = render_chart(payload, output_format=fmt, scale=scale, transparent=transparent)
+                elif self.path == "/quick":
+                    spec = parse_quick_dsl(
+                        str(payload.get("dsl", "")),
+                        title=str(payload.get("title", "")),
+                        kind=str(payload.get("kind", "flowchart")),
+                        theme=str(payload.get("theme", "blueprint")),
+                        layout=str(payload.get("layout", "left-right")),
+                        arrow_style=str(payload.get("arrow_style", payload.get("arrows", "curved"))),
+                    )
+                    data = render_chart(spec, output_format=fmt, scale=scale, transparent=transparent)
+                else:
+                    self._send_json(404, {"error": "Not found"})
+                    return
 
-    def log_message(self, format, *args):
-        sys.stderr.write(f"[{self.log_date_time_string()}] {format % args}\n")
+                if as_b64:
+                    self._send_json(
+                        200,
+                        {"format": fmt, "data_base64": base64.b64encode(data).decode("ascii")},
+                    )
+                else:
+                    ctype = "image/svg+xml" if fmt == "svg" else "image/png"
+                    self.send_response(200)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+            except Exception as exc:
+                self._send_json(400, {"error": str(exc)})
 
-def main():
-    port = int(os.environ.get("PORT", 8000))
-    host = os.environ.get("HOST", "0.0.0.0")
-    server = HTTPServer((host, port), ChartHTTPHandler)
-    sys.stderr.write(f"ai-chart-toolkit REST API running on http://{host}:{port}\n")
+    return ChartAPIHandler
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ai-chart-api", description="ai-chart-toolkit REST API")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--api-key", default="")
+    ns = parser.parse_args(argv)
+
+    server = HTTPServer((ns.host, ns.port), create_handler(ns.api_key))
+    print(f"ai-chart-api v2.0.0 listening on http://{ns.host}:{ns.port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        sys.stderr.write("Server shutting down.\n")
         server.server_close()
+    return 0
+
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

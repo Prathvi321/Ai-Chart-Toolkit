@@ -223,6 +223,83 @@ def draw_arrow(
 
     draw.polygon([(x1, y1), p1, p2], fill=color)
 
+
+def _normalize_arrow_style(arrow_style: str) -> str:
+    cleaned = (arrow_style or "curved").strip().lower()
+    if cleaned in ("sharp", "orthogonal"):
+        return "orthogonal"
+    return "curved"
+
+
+def draw_curved_arrow(
+    draw: ImageDraw.ImageDraw,
+    start: Tuple[float, float],
+    end: Tuple[float, float],
+    color: str = "#475569",
+    width: int = 2,
+    arrow_size: int = 9,
+    vertical: bool = False,
+    with_head: bool = True,
+):
+    """Draws a smooth cubic Bezier curve from start to end with an optional arrowhead."""
+    x0, y0 = start
+    x1, y1 = end
+    if vertical:
+        cx1, cy1 = x0, (y0 + y1) / 2.0
+        cx2, cy2 = x1, (y0 + y1) / 2.0
+    else:
+        cx1, cy1 = (x0 + x1) / 2.0, y0
+        cx2, cy2 = (x0 + x1) / 2.0, y1
+
+    steps = 18
+    pts: List[Tuple[float, float]] = []
+    for k in range(steps + 1):
+        t = k / steps
+        mt = 1.0 - t
+        px = mt**3 * x0 + 3 * mt**2 * t * cx1 + 3 * mt * t**2 * cx2 + t**3 * x1
+        py = mt**3 * y0 + 3 * mt**2 * t * cy1 + 3 * mt * t**2 * cy2 + t**3 * y1
+        pts.append((px, py))
+
+    draw.line(pts, fill=color, width=width)
+    if with_head and len(pts) >= 2:
+        px0, py0 = pts[-2]
+        angle = math.atan2(y1 - py0, x1 - px0)
+        left_angle = angle + math.pi * 0.85
+        right_angle = angle - math.pi * 0.85
+        p1 = (x1 + arrow_size * math.cos(left_angle), y1 + arrow_size * math.sin(left_angle))
+        p2 = (x1 + arrow_size * math.cos(right_angle), y1 + arrow_size * math.sin(right_angle))
+        draw.polygon([(x1, y1), p1, p2], fill=color)
+
+
+def draw_orthogonal_arrow(
+    draw: ImageDraw.ImageDraw,
+    start: Tuple[float, float],
+    end: Tuple[float, float],
+    mid_coord: float,
+    color: str = "#475569",
+    width: int = 2,
+    arrow_size: int = 9,
+    vertical: bool = False,
+):
+    """Draws a crisp 90-degree sharp-turn orthogonal arrow from start to end."""
+    x0, y0 = start
+    x1, y1 = end
+    if vertical:
+        pts = [(x0, y0), (x0, mid_coord), (x1, mid_coord), (x1, y1)]
+    else:
+        pts = [(x0, y0), (mid_coord, y0), (mid_coord, y1), (x1, y1)]
+    draw.line(pts, fill=color, width=width)
+
+    px0, py0 = pts[-2]
+    if abs(x1 - px0) < 1e-6 and abs(y1 - py0) < 1e-6 and len(pts) >= 3:
+        px0, py0 = pts[-3]
+    angle = math.atan2(y1 - py0, x1 - px0)
+    left_angle = angle + math.pi * 0.85
+    right_angle = angle - math.pi * 0.85
+    p1 = (x1 + arrow_size * math.cos(left_angle), y1 + arrow_size * math.sin(left_angle))
+    p2 = (x1 + arrow_size * math.cos(right_angle), y1 + arrow_size * math.sin(right_angle))
+    draw.polygon([(x1, y1), p1, p2], fill=color)
+
 def draw_dashed_line(
     draw: ImageDraw.ImageDraw,
     start: Tuple[float, float],
@@ -267,15 +344,29 @@ def generate_flowchart(
     theme: str = "default",
     width: int = 1672,
     height: int = 941,
-    show_legend: bool = True
+    show_legend: bool = True,
+    arrow_style: str = "curved",
 ):
     """
     Renders dynamic multi-stage pipeline flowcharts with any number of stages,
     blocks per stage, connector arrows, and category badges.
     """
     palette = PALETTES.get(theme, PALETTES["default"])
+    num_stages = max(1, len(stages))
+    max_blocks = max((len(s.get("blocks", [])) for s in stages), default=1)
+
+    # Auto-expand canvas so any number of stages/blocks fit without crashing or overlapping
+    base_scale = width / 1920.0
+    min_col_w = int(260 * base_scale)
+    min_card_h = int(90 * base_scale)
+    min_card_gap = int(18 * base_scale)
+    req_w = int(num_stages * min_col_w + width * 0.10)
+    req_h = int(max_blocks * (min_card_h + min_card_gap) + 380 * base_scale)
+    width = max(width, req_w)
+    height = max(height, req_h)
+
     base_img = create_base_canvas(width, height, background_path, palette["bg"])
-    scale = width / 1920.0
+    scale = min(1.15, max(0.85, base_scale))
 
     font_title = load_font(int(74 * scale), "bold")
     font_subtitle = load_font(int(24 * scale), "semibold")
@@ -286,33 +377,37 @@ def generate_flowchart(
     draw = ImageDraw.Draw(base_img)
 
     # Title & Subtitle with dynamic line spacing
-    title_y = int(height * (0.08 if subtitle else 0.11))
+    title_y = int(68 * scale)
     t_bbox = draw.textbbox((0, 0), title, font=font_title)
     title_w = t_bbox[2] - t_bbox[0]
     title_x = (width - title_w) / 2
     draw.text((title_x, title_y), title, font=font_title, fill=palette["title"])
 
+    sub_bottom = title_y + (t_bbox[3] - t_bbox[1])
     if subtitle:
         t_actual = draw.textbbox((title_x, title_y), title, font=font_title)
-        sub_y = t_actual[3] + int(20 * scale)
+        sub_y = t_actual[3] + int(18 * scale)
         s_bbox = draw.textbbox((0, 0), subtitle, font=font_subtitle)
         draw.text(((width - (s_bbox[2] - s_bbox[0])) / 2, sub_y), subtitle, font=font_subtitle, fill=palette["subtitle"])
+        sub_bottom = sub_y + (s_bbox[3] - s_bbox[1])
 
-    num_stages = max(1, len(stages))
     margin_x = int(width * 0.04)
-    available_w = width - (2 * margin_x)
+    available_w = max(200, width - (2 * margin_x))
     col_w = available_w / num_stages
 
     # Vertical bounds
-    header_y = int(height * 0.33)
-    card_center_y = int(height * 0.54)
-    card_w = min(int(230 * scale), int(col_w * 0.88))
-    card_h = int(90 * scale)
-    card_gap = int(18 * scale)
+    header_y = max(int(height * 0.25), int(sub_bottom + 42 * scale))
+    legend_reserve = int(95 * scale) if show_legend else int(40 * scale)
+    content_top = header_y + int(48 * scale)
+    content_bottom = height - legend_reserve
+    card_center_y = (content_top + content_bottom) / 2.0
+    card_w = max(140, min(int(240 * scale), int(col_w * 0.84)))
+    card_h = max(56, min(int(92 * scale), int((content_bottom - content_top) / max(1, max_blocks) - 14 * scale)))
+    card_gap = int(16 * scale)
 
     # Dashed divider guidelines between stages
-    guideline_top = int(height * 0.28)
-    guideline_bottom = int(height * 0.76)
+    guideline_top = header_y - int(18 * scale)
+    guideline_bottom = content_bottom + int(12 * scale)
     for i in range(1, num_stages):
         sep_x = margin_x + i * col_w
         draw_dashed_line(draw, (sep_x, guideline_top), (sep_x, guideline_bottom),
@@ -362,26 +457,56 @@ def generate_flowchart(
 
         stage_centers.append(block_boxes)
 
-    # Connector Arrows
+    # Connector Arrows (consistent diagram-wide style: 'curved' or 'orthogonal'/'sharp')
+    arrow_mode = _normalize_arrow_style(arrow_style)
     arrow_color = palette["arrow"]
+    line_w = max(1, int(2 * scale))
+    arr_sz = max(6, int(9 * scale))
     for i in range(len(stage_centers) - 1):
         left_blocks = stage_centers[i]
         right_blocks = stage_centers[i + 1]
+        if not left_blocks or not right_blocks:
+            continue
 
-        if len(left_blocks) == 1 and len(right_blocks) == 1:
-            lx0, ly0, lx1, ly1 = left_blocks[0]
-            rx0, ry0, rx1, ry1 = right_blocks[0]
-            draw_arrow(draw, (lx1 + 2, (ly0 + ly1) / 2), (rx0 - 4, (ry0 + ry1) / 2),
-                       color=arrow_color, width=int(2 * scale), arrow_size=int(9 * scale))
-        else:
-            for lb in left_blocks:
+        if len(left_blocks) == len(right_blocks):
+            for lb, rb in zip(left_blocks, right_blocks):
                 lx0, ly0, lx1, ly1 = lb
-                start_pt = (lx1 + 2, (ly0 + ly1) / 2)
+                rx0, ry0, rx1, ry1 = rb
+                s_pt = (lx1 + 2, (ly0 + ly1) / 2)
+                e_pt = (rx0 - 4, (ry0 + ry1) / 2)
+                if arrow_mode == "curved":
+                    draw_curved_arrow(draw, s_pt, e_pt, color=arrow_color, width=line_w, arrow_size=arr_sz)
+                else:
+                    draw_orthogonal_arrow(
+                        draw, s_pt, e_pt, (s_pt[0] + e_pt[0]) / 2.0,
+                        color=arrow_color, width=line_w, arrow_size=arr_sz
+                    )
+        else:
+            bus_x = (left_blocks[0][2] + right_blocks[0][0]) / 2.0
+            ys = [(b[1] + b[3]) / 2.0 for b in left_blocks] + [(b[1] + b[3]) / 2.0 for b in right_blocks]
+            if arrow_mode == "curved":
+                hub_y = (min(ys) + max(ys)) / 2.0
+                for lb in left_blocks:
+                    cy = (lb[1] + lb[3]) / 2.0
+                    draw_curved_arrow(
+                        draw, (lb[2] + 2, cy), (bus_x, hub_y),
+                        color=arrow_color, width=line_w, arrow_size=arr_sz, with_head=False
+                    )
                 for rb in right_blocks:
-                    rx0, ry0, rx1, ry1 = rb
-                    end_pt = (rx0 - 4, (ry0 + ry1) / 2)
-                    draw_arrow(draw, start_pt, end_pt,
-                               color=arrow_color, width=int(2 * scale), arrow_size=int(8 * scale))
+                    cy = (rb[1] + rb[3]) / 2.0
+                    draw_curved_arrow(
+                        draw, (bus_x, hub_y), (rb[0] - 4, cy),
+                        color=arrow_color, width=line_w, arrow_size=arr_sz, with_head=True
+                    )
+            else:
+                for lb in left_blocks:
+                    cy = (lb[1] + lb[3]) / 2.0
+                    draw.line([(lb[2] + 2, cy), (bus_x, cy)], fill=arrow_color, width=line_w)
+                draw.line([(bus_x, min(ys)), (bus_x, max(ys))], fill=arrow_color, width=line_w)
+                for rb in right_blocks:
+                    cy = (rb[1] + rb[3]) / 2.0
+                    draw_arrow(draw, (bus_x, cy), (rb[0] - 4, cy),
+                               color=arrow_color, width=line_w, arrow_size=arr_sz)
 
     # Category Legend at bottom
     if show_legend:
@@ -428,15 +553,35 @@ def generate_hierarchy_chart(
     background_path: Optional[str] = None,
     theme: str = "default",
     width: int = 1672,
-    height: int = 941
+    height: int = 941,
+    arrow_style: str = "curved",
 ):
     """
     Renders clean hierarchical architecture trees with auto-spaced horizontal branches,
     connecting lines, node descriptions, and custom styling.
     """
+    # Measure depth & leaf width to auto-expand canvas if tree is large
+    def get_max_depth(node):
+        children = node.get("children", [])
+        if not children:
+            return 1
+        return 1 + max(get_max_depth(c) for c in children)
+
+    def get_leaf_count(node):
+        children = node.get("children", [])
+        if not children:
+            return 1
+        return sum(get_leaf_count(c) for c in children)
+
+    tree_depth = get_max_depth(root_node)
+    leaf_count = get_leaf_count(root_node)
+    base_scale = width / 1920.0
+    width = max(width, int(leaf_count * 240 * base_scale + 160))
+    height = max(height, int(tree_depth * 170 * base_scale + 260))
+
     palette = PALETTES.get(theme, PALETTES["default"])
     base_img = create_base_canvas(width, height, background_path, palette["bg"])
-    scale = width / 1920.0
+    scale = min(1.15, max(0.85, base_scale))
 
     font_title = load_font(int(74 * scale), "bold")
     font_subtitle = load_font(int(24 * scale), "semibold")
@@ -446,7 +591,7 @@ def generate_hierarchy_chart(
     draw = ImageDraw.Draw(base_img)
 
     # Title & Subtitle with dynamic line spacing
-    title_y = int(height * (0.08 if subtitle else 0.11))
+    title_y = int(68 * scale)
     t_bbox = draw.textbbox((0, 0), title, font=font_title)
     title_w = t_bbox[2] - t_bbox[0]
     title_x = (width - title_w) / 2
@@ -458,14 +603,6 @@ def generate_hierarchy_chart(
         s_bbox = draw.textbbox((0, 0), subtitle, font=font_subtitle)
         draw.text(((width - (s_bbox[2] - s_bbox[0])) / 2, sub_y), subtitle, font=font_subtitle, fill=palette["subtitle"])
 
-    # Measure depth
-    def get_max_depth(node):
-        children = node.get("children", [])
-        if not children:
-            return 1
-        return 1 + max(get_max_depth(c) for c in children)
-
-    tree_depth = get_max_depth(root_node)
     margin_top = int(height * 0.28)
     margin_bottom = int(height * 0.88)
     tier_height = (margin_bottom - margin_top) / max(1, tree_depth - 1) if tree_depth > 1 else 0
@@ -502,6 +639,8 @@ def generate_hierarchy_chart(
     assign_coordinates(root_node, 0, int(width * 0.05), int(width * 0.95))
 
     # Draw Connecting Lines First
+    arrow_mode = _normalize_arrow_style(arrow_style)
+
     def draw_connections(node):
         children = node.get("children", [])
         if not children:
@@ -510,10 +649,17 @@ def generate_hierarchy_chart(
 
         for child in children:
             cx, cy = child["_cx"], child["_box"][1]
-            mid_y = py + (cy - py) * 0.5
-            draw.line([(px, py), (px, mid_y)], fill=palette["line"], width=int(2 * scale))
-            draw.line([(px, mid_y), (cx, mid_y)], fill=palette["line"], width=int(2 * scale))
-            draw_arrow(draw, (cx, mid_y), (cx, cy - 2), color=palette["arrow"], width=int(2 * scale), arrow_size=int(7 * scale))
+            if arrow_mode == "curved":
+                draw_curved_arrow(
+                    draw, (px, py), (cx, cy - 2),
+                    color=palette["arrow"], width=int(2 * scale),
+                    arrow_size=int(7 * scale), vertical=True
+                )
+            else:
+                mid_y = py + (cy - py) * 0.5
+                draw.line([(px, py), (px, mid_y)], fill=palette["line"], width=int(2 * scale))
+                draw.line([(px, mid_y), (cx, mid_y)], fill=palette["line"], width=int(2 * scale))
+                draw_arrow(draw, (cx, mid_y), (cx, cy - 2), color=palette["arrow"], width=int(2 * scale), arrow_size=int(7 * scale))
             draw_connections(child)
 
     draw_connections(root_node)
@@ -567,7 +713,8 @@ def generate_pie_chart(
     background_path: Optional[str] = None,
     theme: str = "default",
     width: int = 1672,
-    height: int = 941
+    height: int = 941,
+    arrow_style: str = "curved",
 ):
     """
     Renders high-resolution pie or donut charts with anti-aliased sectors,
@@ -710,7 +857,8 @@ def generate_circular_rings(
     background_path: Optional[str] = None,
     theme: str = "default",
     width: int = 1672,
-    height: int = 941
+    height: int = 941,
+    arrow_style: str = "curved",
 ):
     """
     Renders multi-layer circular telemetry rings with anti-aliased arcs,
@@ -832,7 +980,8 @@ def generate_circular_gauge(
     background_path: Optional[str] = None,
     theme: str = "default",
     width: int = 1672,
-    height: int = 941
+    height: int = 941,
+    arrow_style: str = "curved",
 ):
     """
     Renders a 240-degree dial gauge with calibrated arc zones,
